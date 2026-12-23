@@ -26,6 +26,34 @@ and `ic <command> --help` list everything. The key comes from `INFINITECOMPUTE_A
 OS keyring (`ic login` / `ic logout`). `--api-url` or `INFINITECOMPUTE_API_URL` overrides the
 API address.
 
+## Receipts
+
+When signed receipts are turned on, a successful model API answer carries one in its `X-IC-Receipt`
+header. It names the request, the model, the site that served it, the site's country and who runs it.
+
+```bash
+curl -i https://api.infinitecompute.ai/v1/chat/completions ... > answer.txt
+ic receipt verify --response answer.txt
+ic receipt verify <header value>       # or --file FILE, or - to read stdin
+```
+
+`ic` checks the signature against the keys at
+`https://api.infinitecompute.ai/.well-known/ic-receipt-keys.json`, and needs no API key. `--keys` takes
+a saved copy of that file, or another `https://` address: a receipt is only as good as the keys you check
+it with. For a request that was redirected or sent through a proxy, only the final response counts.
+
+**What a valid receipt proves:** it's Infinite Compute's signed statement of which site served the
+request, and nobody changed it.
+
+**What it doesn't prove:**
+- that the statement is true. It's our word, signed, not independent proof;
+- anything about the answer's content. The receipt isn't tied to the text you got;
+- how a stream ended. The receipt is made when the answer starts.
+
+A receipt that fails any check exits 1 and prints only the reason. With `--json` the error's `code` tells
+a bad receipt (`receipt_rejected`) from one that couldn't be checked (`unreachable`, `http_error`,
+`bad_keys`). A response with no receipt, or no published keys, exits 3.
+
 ## Scripting
 
 Results go to stdout; errors and prompts go to stderr. With `--json` an error is

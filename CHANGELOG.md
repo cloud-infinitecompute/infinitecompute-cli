@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `ic receipt verify`: checks the signed receipt in a model API answer's `X-IC-Receipt` header, from the value, a file, stdin or a response saved with `curl -i`. Adds `cryptography` as a dependency.
 - `ic audit-events`: who changed what in the project, with `--action`, `--person`, `--since`, `--until`, `--limit` and `--all`.
 - `ic volumes show`, `ic health`, and `ic ssh SERVER --status` (shows SSH access without opening it).
 - `--wait` and `--timeout` on `ic volumes create`, `attach` and `detach`, and on `ic backups restore`.
