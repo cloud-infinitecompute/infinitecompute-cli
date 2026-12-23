@@ -18,6 +18,7 @@
 - `--wait` stops when an action falls back to where it started, such as a resume with no free GPU, instead of waiting for the whole timeout.
 
 ### Fixed
+- The package now says it needs Python 3.11. It claimed 3.10, where it never started.
 - `ic --version` printed "Missing command".
 - `ic login` and `ic logout` no longer crash on a machine without a keyring.
 

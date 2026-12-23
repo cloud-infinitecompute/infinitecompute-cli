@@ -778,7 +778,7 @@ def _time(value: str | None) -> dt.datetime | None:
         t = isoparse(value)
     except ValueError:
         raise typer.BadParameter(f"{value!r}: use 2026-10-01 or 2026-10-01T09:00:00Z") from None
-    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+    return t if t.tzinfo else t.replace(tzinfo=dt.UTC)
 
 
 def _actor(event: dict[str, Any]) -> str | None:
@@ -898,7 +898,7 @@ def receipt_verify(
         typer.echo(json.dumps(out, indent=2))
         return
     try:
-        signed_at = f"{dt.datetime.fromtimestamp(claims['iat'], dt.timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
+        signed_at = f"{dt.datetime.fromtimestamp(claims['iat'], dt.UTC):%Y-%m-%d %H:%M:%S} UTC"
     except (ValueError, OverflowError, OSError):
         signed_at = str(claims["iat"])
     rows = [
