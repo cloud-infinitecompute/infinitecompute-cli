@@ -7,6 +7,7 @@ RFC 8032's first test, so both sides are held to one example.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -218,7 +219,9 @@ def test_wrong_usage(web, args):
 
 def test_a_response_without_headers_is_wrong_usage(web):
     out = verify("--response", "-", stdin='{"id": "c1"}')
-    assert out.exit_code == 2 and "curl -i" in out.stderr
+    # On GitHub the message is coloured and wrapped in a box: compare its plain words.
+    words = " ".join(re.sub(r"\x1b\[[0-9;]*m|[│╭╮╰╯─]", " ", out.stderr).split())
+    assert out.exit_code == 2 and "curl -i" in words
 
 
 @pytest.mark.parametrize(
