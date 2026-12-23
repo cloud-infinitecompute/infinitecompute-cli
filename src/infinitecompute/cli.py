@@ -21,13 +21,14 @@ import time
 import typing
 import uuid
 from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 from typing import Any, NoReturn
 
 import httpx
 import typer
 from dateutil.parser import isoparse
 
-from infinitecompute import __version__
+from infinitecompute import __version__, receipts
 from infinitecompute._api.api.audit import list_audit_events_audit_events_get
 from infinitecompute._api.api.catalog import list_images_images_get, list_server_types_server_types_get
 from infinitecompute._api.api.health import health_health_get
@@ -94,10 +95,12 @@ servers_app = typer.Typer(help="GPU servers.", no_args_is_help=True)
 volumes_app = typer.Typer(help="Volumes.", no_args_is_help=True)
 backups_app = typer.Typer(help="Volume backups.", no_args_is_help=True)
 ssh_keys_app = typer.Typer(help="Your SSH keys.", no_args_is_help=True)
+receipt_app = typer.Typer(help="Signed receipts of model API answers.", no_args_is_help=True)
 app.add_typer(servers_app, name="servers")
 app.add_typer(volumes_app, name="volumes")
 app.add_typer(backups_app, name="backups")
 app.add_typer(ssh_keys_app, name="ssh-keys")
+app.add_typer(receipt_app, name="receipt")
 
 
 class State:
@@ -815,6 +818,105 @@ def audit_events(
             ("OUTCOME", lambda r: r.get("error_code") or r["outcome"]),
         ],
     )
+
+
+# --- receipts ----------------------------------------------------------------------------
+
+
+def _read(source: str, option: str) -> str:
+    """A file's text, or stdin's for "-". Bytes that aren't text survive as characters."""
+    try:
+        raw = sys.stdin.buffer.read() if source == "-" else Path(source).read_bytes()
+    except OSError as e:
+        raise typer.BadParameter(f"can't read {source}: {e.strerror}", param_hint=option) from None
+    return raw.decode("latin-1")
+
+
+def _receipt_keys(source: str | None) -> tuple[list[dict[str, Any]], str]:
+    """The key set and where it came from. Never sends the API key."""
+    where = source or receipts.KEYS_URL
+    if "://" not in where:
+        return receipts.parse_keys(_read(where, "--keys")), where
+    if not where.startswith("https://"):
+        raise typer.BadParameter("use an https:// address or a file", param_hint="--keys")
+    try:
+        with httpx.Client(transport=state.transport, timeout=30.0) as c:
+            resp = c.get(where, headers={"User-Agent": f"infinitecompute-cli/{__version__}"})
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
+        fail(f"not checked: can't get the receipt keys from {where}: {type(e).__name__}", code="unreachable")
+    if resp.status_code == 404:
+        fail(f"not checked: there are no receipt keys at {where}", EXIT_NOT_FOUND, "not_found")
+    if resp.status_code != 200:
+        fail(f"not checked: {where} answered HTTP {resp.status_code}", code="http_error")
+    return receipts.parse_keys(resp.content), where
+
+
+@command(receipt_app, "verify")
+def receipt_verify(
+    receipt: str | None = typer.Argument(None, help="The X-IC-Receipt header's value, or - for stdin"),
+    file: str | None = typer.Option(None, "--file", help="Read the value from a file"),
+    response: str | None = typer.Option(None, "--response", help="Output saved with curl -i; - for stdin"),
+    keys: str | None = typer.Option(None, "--keys", help="Key set: a file or https:// address"),
+) -> None:
+    """Check a signed receipt: our statement of which site served a model API request.
+
+    A receipt that passes is Infinite Compute's own signed statement, unchanged. It isn't independent
+    proof, it says nothing about the answer's content, and for a stream it's made when the answer starts.
+    """
+    given = [x for x in (receipt, file, response) if x is not None]
+    if len(given) != 1:
+        raise typer.BadParameter("give one of: the receipt, --file or --response", param_hint="RECEIPT")
+    try:
+        if response is not None:
+            value = receipts.from_response(_read(response, "--response"))
+        elif file is not None:
+            value = receipts.from_text(_read(file, "--file"))
+        else:
+            value = receipts.from_text(_read("-", "RECEIPT") if receipt == "-" else str(receipt))
+        key_set, keys_from = _receipt_keys(keys)
+        result = receipts.verify(value, key_set)
+    except receipts.NoReceipt as e:
+        fail(f"not checked: {e}", EXIT_NOT_FOUND, "no_receipt")
+    except receipts.BadReceipt as e:
+        fail(f"receipt rejected: {e}", code="receipt_rejected")
+    except receipts.BadKeys as e:
+        fail(f"not checked: {e}", code="bad_keys")
+    except receipts.NotAResponse as e:
+        raise typer.BadParameter(str(e), param_hint="--response") from None
+
+    claims = result.claims
+    proves = receipts.PROVES if keys is None else receipts.PROVES_WITH_YOUR_KEYS
+    if state.as_json:
+        out = {
+            "valid": True,
+            "receipt": claims,
+            "kid": result.kid,
+            "keys_from": keys_from,
+            "proves": proves,
+            "does_not_prove": receipts.DOES_NOT_PROVE,
+        }
+        typer.echo(json.dumps(out, indent=2))
+        return
+    try:
+        signed_at = f"{dt.datetime.fromtimestamp(claims['iat'], dt.timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
+    except (ValueError, OverflowError, OSError):
+        signed_at = str(claims["iat"])
+    rows = [
+        ("Request", claims["id"]),
+        ("Signed at", signed_at),
+        ("Model", claims["model"]),
+        ("Site", f"{claims['site']} ({claims['country']})"),
+        ("Site run by", "Infinite Compute" if claims["owner"] == "own" else "a partner"),
+        ("Gateway", claims["gateway"]),
+        ("Content stored", "yes" if claims["stored"] else "no"),
+        ("Signing key", result.kid),
+        ("Keys from", keys_from),
+    ]
+    typer.echo("Valid receipt\n")
+    for name, shown in rows:
+        typer.echo(f"  {name:<15} {shown}")
+    typer.echo(f"\nWhat it proves: {proves}")
+    typer.echo(f"What it doesn't: {receipts.DOES_NOT_PROVE}")
 
 
 def run() -> None:
