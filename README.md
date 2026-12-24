@@ -66,9 +66,10 @@ Results go to stdout; errors and prompts go to stderr. With `--json` an error is
 | 2 | Wrong usage: an unknown command or a bad or missing option |
 | 3 | Not found |
 | 4 | Conflict: the resource is busy or in the wrong state |
-| 5 | Out of credit, over quota, or no free capacity (including a resume that found no free GPU) |
+| 5 | Out of credit, over budget or quota, or no free capacity (including a resume that found no free GPU) |
 | 6 | Too many requests |
 | 7 | `--wait` gave up after `--timeout` seconds; the work may still finish |
+| 8 | A person has to approve this first; the message says what to do |
 
 Commands that create something send an `Idempotency-Key`. Pass your own with `--idempotency-key`
 to make a retry from a script safe: the same key never creates a second server, volume or restore.

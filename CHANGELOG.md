@@ -12,7 +12,7 @@
 - `ic usage` lists the charges by SKU.
 
 ### Changed
-- Exit codes tell failures apart: 3 not found, 4 conflict, 5 no credit, quota or capacity, 6 too many requests, 7 `--wait` timed out. They were all 1 before. Everything else is still 1, and wrong usage is still 2.
+- Exit codes tell failures apart: 3 not found, 4 conflict, 5 no credit, budget, quota or capacity, 6 too many requests, 7 `--wait` timed out, 8 needs a person's approval. They were all 1 before. Everything else is still 1, and wrong usage is still 2.
 - With `--json`, errors are JSON on stderr.
 - Confirmation prompts go to stderr, so they never mix with the output.
 - `--wait` stops when an action falls back to where it started, such as a resume with no free GPU, instead of waiting for the whole timeout.

@@ -422,9 +422,11 @@ def test_version():
         (404, "not_found", 3),
         (409, "conflict", 4),
         (402, "insufficient_credit", 5),
+        (402, "budget_exceeded", 5),
         (422, "quota_exceeded", 5),
         (503, "capacity_unavailable", 5),
         (429, "rate_limited", 6),
+        (403, "approval_required", 8),
         (500, "internal", 1),
     ],
 )
@@ -600,6 +602,14 @@ def test_resume_that_finds_no_gpu_ends(api, monkeypatch, states):
 def test_a_wait_that_times_out_exits_7(api, monkeypatch):
     out = resume(api, monkeypatch, "busy", timeout="-1")
     assert out.exit_code == 7 and json.loads(out.stderr)["error"]["code"] == "timeout"
+
+
+def test_a_state_this_version_does_not_know_neither_hangs_nor_crashes(api, monkeypatch):
+    assert json.loads(resume(api, monkeypatch, "new_state", "active").stdout)["status"] == "active"
+    out = resume(api, monkeypatch, "new_state", timeout="-1")
+    assert out.exit_code == 7 and "still new_state" in json.loads(out.stderr)["error"]["message"]
+    shown = run("servers", "show", "srv-1")
+    assert shown.exit_code == 0 and "new_state" in shown.output
 
 
 def test_an_action_on_a_busy_server_is_not_taken_for_a_failure(api, monkeypatch):

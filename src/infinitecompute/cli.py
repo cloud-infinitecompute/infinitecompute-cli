@@ -78,16 +78,19 @@ PAGE = 200
 EXIT_FAILED = 1  # refused or failed, for any reason without a code of its own
 EXIT_NOT_FOUND = 3
 EXIT_CONFLICT = 4  # the resource is busy or in the wrong state
-EXIT_NO_CAPACITY = 5  # no credit, no quota or no free capacity
+EXIT_NO_CAPACITY = 5  # no credit, no budget, no quota or no free capacity
 EXIT_RATE_LIMITED = 6
 EXIT_TIMEOUT = 7  # --wait gave up; the work may still finish
+EXIT_NEEDS_APPROVAL = 8  # a person has to approve this first
 EXIT_BY_CODE = {
     "not_found": EXIT_NOT_FOUND,
     "conflict": EXIT_CONFLICT,
     "insufficient_credit": EXIT_NO_CAPACITY,
+    "budget_exceeded": EXIT_NO_CAPACITY,
     "quota_exceeded": EXIT_NO_CAPACITY,
     "capacity_unavailable": EXIT_NO_CAPACITY,
     "rate_limited": EXIT_RATE_LIMITED,
+    "approval_required": EXIT_NEEDS_APPROVAL,
 }
 
 app = typer.Typer(help="Infinite Compute from the command line.", no_args_is_help=True)
