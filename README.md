@@ -26,6 +26,34 @@ and `ic <command> --help` list everything. The key comes from `INFINITECOMPUTE_A
 OS keyring (`ic login` / `ic logout`). `--api-url` or `INFINITECOMPUTE_API_URL` overrides the
 API address.
 
+## Jobs
+
+A job runs one container on a GPU server that is removed when it's over. Jobs have to be turned on for
+your project; until then every `ic jobs` command says that they aren't.
+
+```bash
+ic jobs quote train --image ghcr.io/lab/train:v1 --type <server type> --time-limit 2h   # starts nothing
+ic jobs run train --image ghcr.io/lab/train:v1 --type <server type> --time-limit 2h --wait -- python train.py
+ic jobs list --state running
+ic jobs show <job id> --wait      # wait for a job that was already submitted
+ic jobs logs <job id>             # the end of its output
+ic jobs outputs <job id>          # the volume with its files, and how to get them
+ic jobs cancel <job id>           # keeps the outputs so far
+```
+
+`ic jobs run` shows the price, the most the server can cost and when it can start, then asks. `--yes`
+doesn't ask, and `--budget 25.00` shortens the time limit so the server never costs more. The container's
+own arguments go after `--`. Files written to `/outputs` are on a volume that stays until you delete it.
+Never pass secrets with `--env`: put them in a file on a volume and mount it with `--input`.
+
+With `--wait`, `ic` follows the job until it's over and exits 0 only if it succeeded. While it waits in
+line you see why. A job can also end as `result_unknown` (exit code 9): it ran, but how it ended couldn't
+be read. If it finished, its result is in `ic-job-logs/<job id>/result.json` on its outputs volume.
+
+If the answer to `ic jobs run` gets lost, the job may have started. `ic` never sends it again by itself: it
+prints the `--idempotency-key` to repeat the command with, which can't start a second job. In a script,
+pass your own key from the start.
+
 ## Receipts
 
 When signed receipts are turned on, a successful model API answer carries one in its `X-IC-Receipt`
@@ -57,7 +85,10 @@ a bad receipt (`receipt_rejected`) from one that couldn't be checked (`unreachab
 ## Scripting
 
 Results go to stdout; errors and prompts go to stderr. With `--json` an error is
-`{"error": {"code", "message", "request_id"}}`, with the API's own error code when the API refused.
+`{"error": {"code", "message", "request_id"}}`, with the API's own error code when the API refused, and its
+`details` when it gives any. A job that ended badly exits 1 with the code `job_failed`, `job_timed_out` or
+`job_cancelled`, and the job itself is still on stdout. A lost answer to `ic jobs run` has
+`"maybe_submitted": true` and the `idempotency_key`.
 
 | Exit code | Meaning |
 |---|---|
@@ -70,9 +101,10 @@ Results go to stdout; errors and prompts go to stderr. With `--json` an error is
 | 6 | Too many requests |
 | 7 | `--wait` gave up after `--timeout` seconds; the work may still finish |
 | 8 | A person has to approve this first; the message says what to do |
+| 9 | The job is over, but how it ended isn't known |
 
 Commands that create something send an `Idempotency-Key`. Pass your own with `--idempotency-key`
-to make a retry from a script safe: the same key never creates a second server, volume or restore.
+to make a retry from a script safe: the same key never creates a second server, volume, restore or job.
 
 ## Development
 

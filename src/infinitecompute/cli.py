@@ -15,6 +15,7 @@ import functools
 import inspect
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -32,6 +33,15 @@ from infinitecompute import __version__, receipts
 from infinitecompute._api.api.audit import list_audit_events_audit_events_get
 from infinitecompute._api.api.catalog import list_images_images_get, list_server_types_server_types_get
 from infinitecompute._api.api.health import health_health_get
+from infinitecompute._api.api.jobs import (
+    cancel_job_jobs_job_id_cancel_post,
+    get_job_jobs_job_id_get,
+    job_logs_jobs_job_id_logs_get,
+    job_outputs_jobs_job_id_outputs_get,
+    list_jobs_jobs_get,
+    quote_job_jobs_quote_post,
+    submit_job_jobs_post,
+)
 from infinitecompute._api.api.keys import me_me_get
 from infinitecompute._api.api.servers import (
     close_ssh_servers_server_id_ssh_delete,
@@ -60,6 +70,8 @@ from infinitecompute._api.api.volumes import (
 from infinitecompute._api.client import AuthenticatedClient, Client
 from infinitecompute._api.models import (
     BackupRestore,
+    ErrorResponse,
+    JobRequest,
     ServerAction,
     ServerCreate,
     SshKeyCreate,
@@ -82,6 +94,7 @@ EXIT_NO_CAPACITY = 5  # no credit, no budget, no quota or no free capacity
 EXIT_RATE_LIMITED = 6
 EXIT_TIMEOUT = 7  # --wait gave up; the work may still finish
 EXIT_NEEDS_APPROVAL = 8  # a person has to approve this first
+EXIT_RESULT_UNKNOWN = 9  # the job is over, but how it ended isn't known
 EXIT_BY_CODE = {
     "not_found": EXIT_NOT_FOUND,
     "conflict": EXIT_CONFLICT,
@@ -97,11 +110,13 @@ app = typer.Typer(help="Infinite Compute from the command line.", no_args_is_hel
 servers_app = typer.Typer(help="GPU servers.", no_args_is_help=True)
 volumes_app = typer.Typer(help="Volumes.", no_args_is_help=True)
 backups_app = typer.Typer(help="Volume backups.", no_args_is_help=True)
+jobs_app = typer.Typer(help="Containers that run once on a GPU server.", no_args_is_help=True)
 ssh_keys_app = typer.Typer(help="Your SSH keys.", no_args_is_help=True)
 receipt_app = typer.Typer(help="Signed receipts of model API answers.", no_args_is_help=True)
 app.add_typer(servers_app, name="servers")
 app.add_typer(volumes_app, name="volumes")
 app.add_typer(backups_app, name="backups")
+app.add_typer(jobs_app, name="jobs")
 app.add_typer(ssh_keys_app, name="ssh-keys")
 app.add_typer(receipt_app, name="receipt")
 
@@ -166,11 +181,15 @@ def command(group: typer.Typer, name: str | None = None, **settings: Any) -> Cal
 
 
 def fail(
-    message: str, exit_code: int = EXIT_FAILED, code: str = "failed", request_id: str | None = None
+    message: str,
+    exit_code: int = EXIT_FAILED,
+    code: str = "failed",
+    request_id: str | None = None,
+    **more: Any,
 ) -> NoReturn:
-    """Print the error to stderr (as JSON with --json) and exit."""
+    """Print the error to stderr (as JSON with --json, `more` included) and exit."""
     if state.as_json:
-        error = {"code": code, "message": message, "request_id": request_id}
+        error = {"code": code, "message": message, "request_id": request_id, **more}
         typer.echo(json.dumps({"error": error}, indent=2), err=True)
     else:
         typer.echo(f"error: {message}" + (f" ({code}, request {request_id})" if request_id else ""), err=True)
@@ -211,26 +230,63 @@ def client(anonymous: bool = False) -> AuthenticatedClient | Client:
     return c
 
 
-def call(fn: Any, anonymous: bool = False, **kwargs: Any) -> Any:
-    """Run a generated endpoint; on an error print the API's message and exit (EXIT_BY_CODE)."""
+class ApiError(Exception):
+    """A request that failed. `maybe_done`: it may have been carried out all the same."""
+
+    def __init__(
+        self,
+        message: str,
+        code: str,
+        request_id: str | None = None,
+        maybe_done: bool = False,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message, self.code, self.request_id = message, code, request_id
+        self.maybe_done = maybe_done
+        self.more = {"details": details} if details else {}
+
+    def fail(self) -> NoReturn:
+        exit_code = EXIT_BY_CODE.get(self.code, EXIT_FAILED)
+        fail(self.message, exit_code, self.code, self.request_id, **self.more)
+
+
+def request(fn: Any, anonymous: bool = False, **kwargs: Any) -> Any:
+    """Run a generated endpoint. Raises ApiError, with the API's own code and message if it has them."""
     try:
         resp = fn.sync_detailed(client=client(anonymous), **kwargs)
     except httpx.HTTPError as e:
-        fail(f"can't reach the API at {state.api_url}: {type(e).__name__}", code="unreachable")
+        never_sent = isinstance(e, httpx.ConnectError | httpx.ConnectTimeout)
+        message = f"can't reach the API at {state.api_url}: {type(e).__name__}"
+        raise ApiError(message, "unreachable", maybe_done=not never_sent) from None
     except ValueError:
-        fail("the API answered with something that isn't JSON; try again later", code="bad_response")
+        message = "the API answered with something that isn't JSON; try again later"
+        raise ApiError(message, "bad_response", maybe_done=True) from None
+    except (AttributeError, KeyError, TypeError):
+        message = "the API's answer isn't one this version of ic can read"
+        raise ApiError(message, "bad_response", maybe_done=True) from None
     status = int(resp.status_code)
     if status >= 400:
         try:
             err = json.loads(resp.content)["error"]
             message, code, request_id = err["message"], err["code"], err["request_id"]
         except (ValueError, KeyError, TypeError):
-            fail(f"HTTP {status}", code="http_error")
+            raise ApiError(f"HTTP {status}", "http_error", maybe_done=status >= 500) from None
         wait = resp.headers.get("retry-after")
         if code == "rate_limited" and wait:
             message = f"{message} Try again in {wait} s."
-        fail(message, EXIT_BY_CODE.get(code, EXIT_FAILED), code, request_id)
+        raise ApiError(message, code, request_id, code == "internal", err.get("details"))
+    if isinstance(resp.parsed, ErrorResponse):
+        raise ApiError(f"unexpected HTTP {status}", "bad_response", maybe_done=True)
     return resp.parsed
+
+
+def call(fn: Any, anonymous: bool = False, **kwargs: Any) -> Any:
+    """`request()`, but on an error print the API's message and exit (EXIT_BY_CODE)."""
+    try:
+        return request(fn, anonymous, **kwargs)
+    except ApiError as e:
+        e.fail()
 
 
 def as_dict(obj: Any) -> Any:
@@ -241,13 +297,13 @@ def as_dict(obj: Any) -> Any:
     return obj
 
 
-def all_pages(fn: Any, at_most: int | None = None, **kwargs: Any) -> list[dict[str, Any]]:
-    """Every item of a list, or the first `at_most`."""
+def all_pages(fn: Any, at_most: int | None = None, ask: Any = call, **kwargs: Any) -> list[dict[str, Any]]:
+    """Every item of a list, or the first `at_most`. `ask` makes the requests."""
     out: list[dict[str, Any]] = []
     cursor = None
     while True:
         limit = PAGE if at_most is None else min(PAGE, at_most - len(out))
-        page = call(fn, limit=limit, cursor=cursor, **kwargs) if cursor else call(fn, limit=limit, **kwargs)
+        page = ask(fn, limit=limit, cursor=cursor, **kwargs) if cursor else ask(fn, limit=limit, **kwargs)
         out.extend(as_dict(x) for x in page.data)
         cursor = page.next_cursor if isinstance(page.next_cursor, str) else None
         if not cursor or (at_most is not None and len(out) >= at_most):
@@ -734,6 +790,397 @@ def backups_restore(
     if wait:
         out = wait_for(lambda: _volume(out["id"]), {"available"}, timeout)
     show(out, VOLUME_COLUMNS)
+
+
+# --- jobs --------------------------------------------------------------------------------
+
+JOB_COLUMNS = [
+    ("ID", "id"),
+    ("NAME", "name"),
+    ("STATE", "state"),
+    ("TYPE", "server_type"),
+    ("SITE", "site"),
+    ("MAX_COST", lambda r: f"{r['max_cost']} {r['currency']}"),
+    ("CREATED", "created_at"),
+]
+JOB_DETAILS = [
+    *JOB_COLUMNS,
+    ("EXIT_CODE", "exit_code"),
+    ("OUTPUTS_VOLUME", "outputs_volume_id"),
+    ("REASON", "reason"),
+]
+# How a job can end other than well: the exit code, and the words for it.
+JOB_ENDS = {
+    "failed": (EXIT_FAILED, "failed"),
+    "timed_out": (EXIT_FAILED, "ran into its time limit"),
+    "cancelled": (EXIT_FAILED, "was cancelled"),
+    "result_unknown": (EXIT_RESULT_UNKNOWN, "is over, but how it ended isn't known"),
+}
+JOB_POLL_S = 10
+JOB_SILENCE_S = 600  # a wait survives this long without an answer from the API
+UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def _jobs_off() -> bool:
+    """Are jobs off for this project? Then even the list isn't there."""
+    try:
+        request(list_jobs_jobs_get, limit=1)
+    except ApiError as e:
+        return e.code == "not_found"
+    return False
+
+
+def _job_error(e: ApiError, job_id: str | None = None) -> NoReturn:
+    """The API answers "not found" for jobs that are off and for a job that isn't there."""
+    if e.code != "not_found":
+        e.fail()
+    if job_id is None or _jobs_off():
+        fail("jobs aren't turned on for this project", code="jobs_off", request_id=e.request_id)
+    fail(f"no job {job_id!r}", EXIT_NOT_FOUND, "not_found", e.request_id)
+
+
+def _jobs_call(fn: Any, **kwargs: Any) -> Any:
+    try:
+        return request(fn, **kwargs)
+    except ApiError as e:
+        _job_error(e, kwargs.get("job_id"))
+
+
+def _seconds(value: str) -> int:
+    parts = re.fullmatch(r"(\d{1,9})([smhd])", value.strip())
+    if parts is None:
+        raise typer.BadParameter(
+            f"{value!r}: use a number and a unit: 45m, 2h or 1d", param_hint="--time-limit"
+        )
+    return int(parts[1]) * UNITS[parts[2]]
+
+
+def _duration(seconds: int) -> str:
+    out = ""
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60), ("s", 1)):
+        n, seconds = divmod(seconds, size)
+        out += f"{n}{unit}" if n else ""
+    return out or "0s"
+
+
+def _pairs(values: list[str] | None, option: str, form: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for value in values or []:
+        name, equals, rest = value.partition("=")
+        # The value isn't repeated: it could be a secret given by mistake.
+        if not name or not equals:
+            raise typer.BadParameter(f"use {form}", param_hint=option)
+        if name in out:
+            raise typer.BadParameter(f"{name} is given twice", param_hint=option)
+        out[name] = rest
+    return out
+
+
+def _script(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    try:
+        return path.read_bytes().decode()
+    except OSError as e:
+        raise typer.BadParameter(f"can't read {path}: {e.strerror}", param_hint="--script") from None
+    except UnicodeDecodeError:
+        raise typer.BadParameter(f"{path} isn't a text file (UTF-8)", param_hint="--script") from None
+
+
+def _job_request(
+    name: str,
+    command: list[str] | None,
+    image: str,
+    server_type: str,
+    time_limit: str,
+    budget: str | None,
+    env: list[str] | None,
+    script: Path | None,
+    inputs: list[str] | None,
+    outputs_gb: int | None,
+    outputs_volume: str | None,
+    disk_gb: int | None,
+    ssh_key: str | None,
+) -> JobRequest:
+    if outputs_gb is not None and outputs_volume is not None:
+        raise typer.BadParameter(
+            "give the size of a new volume or a volume you have, not both", param_hint="--outputs-gb"
+        )
+    volumes = _pairs(inputs, "--input", "NAME=VOLUME_ID")
+    body = {
+        "name": name,
+        "container_image": image,
+        "server_type": server_type,
+        "time_limit_seconds": _seconds(time_limit),
+        "command": command or None,
+        "budget": budget,
+        "env": _pairs(env, "--env", "NAME=VALUE") or None,
+        "script": _script(script),
+        "inputs": [{"name": n, "volume_id": v} for n, v in volumes.items()] or None,
+        "outputs_gb": outputs_gb,
+        "outputs_volume_id": outputs_volume,
+        "disk_gb": disk_gb,
+        "ssh_key": ssh_key,
+    }
+    return JobRequest.from_dict({k: v for k, v in body.items() if v is not None})
+
+
+def _quote_text(q: dict[str, Any]) -> str:
+    money = q["currency"]
+    limit = _duration(q["time_limit_seconds"]) + (" (your budget)" if q["limited_by_budget"] else "")
+    return (
+        f"{q['gpus']}x {q['gpu_model']} at {q['site']['name']}: {q['hourly_price']} {money} an hour, "
+        f"at most {q['max_cost']} {money} for {limit}.\n{q['earliest_start']['message']}"
+    )
+
+
+def _submit(body: JobRequest, key: str) -> dict[str, Any]:
+    """Submit once. When the answer is lost, say how to ask again without starting a second job."""
+    try:
+        return as_dict(request(submit_job_jobs_post, body=body, idempotency_key=key))
+    except ApiError as e:
+        if not e.maybe_done:
+            _job_error(e)
+        why, code, request_id = e.message, e.code, e.request_id
+    except KeyboardInterrupt:
+        why, code, request_id = "interrupted", "interrupted", None
+    fail(
+        f"{why}\nThe job may have been submitted all the same. To find out, repeat this command with "
+        f"--yes --idempotency-key {key} (within 24 hours): that never starts a second job. "
+        "Without that key it can.",
+        code=code,
+        request_id=request_id,
+        maybe_submitted=True,
+        idempotency_key=key,
+    )
+
+
+def _over(job: dict[str, Any]) -> bool:
+    """Also true for a final state that this version doesn't know: only those have an end."""
+    return job["state"] in JOB_ENDS or job["state"] == "succeeded" or bool(job.get("ended_at"))
+
+
+def _progress(job: dict[str, Any]) -> str:
+    out = job["state"]
+    if job.get("step"):
+        out += f" ({job['step']})"
+    if job.get("jobs_ahead"):
+        out += f", {job['jobs_ahead']} ahead"
+    return out + (f": {job['reason']}" if job.get("reason") else "")
+
+
+def _wait_job(job: dict[str, Any], timeout: int) -> dict[str, Any]:
+    """Poll until the job is over, and say what it's doing. Short trouble doesn't end the wait."""
+    job_id = job["id"]
+    goes_on = f"Job {job_id} isn't affected; `ic jobs show {job_id} --wait` waits again."
+    deadline = time.monotonic() + timeout
+    heard = time.monotonic()
+    told = None
+    try:
+        while not _over(job):
+            now = _progress(job)
+            if now != told and not state.as_json:
+                typer.echo(now, err=True)
+            told = now
+            if time.monotonic() > deadline:
+                fail(f"after {timeout} s still {now}\n{goes_on}", EXIT_TIMEOUT, "timeout", job_id=job_id)
+            time.sleep(JOB_POLL_S)
+            try:
+                job = as_dict(request(get_job_jobs_job_id_get, job_id=job_id))
+                heard = time.monotonic()
+            except ApiError as e:
+                passing = e.code in ("unreachable", "bad_response", "http_error", "internal", "rate_limited")
+                if not passing or time.monotonic() - heard > JOB_SILENCE_S:
+                    exit_code = EXIT_BY_CODE.get(e.code, EXIT_FAILED)
+                    fail(f"{e.message}\n{goes_on}", exit_code, e.code, e.request_id, job_id=job_id)
+    except KeyboardInterrupt:
+        fail(f"stopped waiting\n{goes_on}", code="interrupted", job_id=job_id)
+    return job
+
+
+def _show_ended(job: dict[str, Any], fine: Iterable[str] = ("succeeded",)) -> None:
+    """Show a job that is over. Unless it ended in a `fine` state, explain and exit with its code."""
+    show(job, JOB_DETAILS)
+    how = job["state"]
+    if how in fine:
+        return
+    newer = f"ended as {how!r}, which this version of ic doesn't know"
+    exit_code, words = JOB_ENDS.get(how, (EXIT_RESULT_UNKNOWN, newer))
+    message = f"job {job['id']} {words}"
+    if job.get("exit_code") is not None:
+        message += f" (the container's exit code: {job['exit_code']})"
+    more = {"job_id": job["id"]}
+    if exit_code != EXIT_RESULT_UNKNOWN:
+        message += f". {job['reason']}" if job.get("reason") else ""
+    elif job.get("outputs_volume_id"):  # the reason is in what was just shown
+        result = f"ic-job-logs/{job['id']}/result.json"
+        volume = job["outputs_volume_id"]
+        message += f"\nIf it finished, its result is in {result} on the outputs volume {volume}. "
+        message += f"`ic jobs outputs {job['id']}` says how to get it."
+        more |= {"result_file": result, "outputs_volume_id": volume}
+    fail(message, exit_code, f"job_{how}", **more)
+
+
+JOB_COMMAND = typer.Argument(None, help="The container's command, after --. Default: the image's own")
+JOB_IMAGE = typer.Option(..., "--image", help="Container image anyone can pull: ghcr.io/lab/train:v1")
+JOB_TYPE = typer.Option(..., "--type", help="A GPU server type's name (ic server-types)")
+JOB_TIME_LIMIT = typer.Option(..., "--time-limit", help="Longest its server may exist: 45m, 2h, 1d")
+JOB_BUDGET = typer.Option(None, "--budget", help="Most it may cost, e.g. 25.00; shortens the time limit")
+JOB_ENV = typer.Option(None, "--env", help="NAME=VALUE, repeatable. Never secrets: they stay readable")
+JOB_SCRIPT = typer.Option(None, "--script", help="A text file for the container, at /job/script")
+JOB_INPUT = typer.Option(None, "--input", help="NAME=VOLUME_ID, repeatable: read-only at /inputs/NAME")
+JOB_OUTPUTS_GB = typer.Option(None, "--outputs-gb", help="Size of the new volume at /outputs (default 50)")
+JOB_OUTPUTS_VOLUME = typer.Option(None, "--outputs-volume", help="Use this volume for /outputs instead")
+JOB_DISK_GB = typer.Option(None, "--disk-gb", help="System disk, which holds the image (default 100)")
+JOB_SSH_KEY = typer.Option(None, "--ssh-key", help="One of your SSH keys, to log in while it runs")
+JOB_WAIT = typer.Option(False, "--wait", help="Wait until the job is over")
+JOB_TIMEOUT = typer.Option(7 * 86400, "--timeout", help="Seconds to wait")
+
+
+@command(jobs_app, "quote")
+def jobs_quote(
+    name: str,
+    command: list[str] | None = JOB_COMMAND,
+    image: str = JOB_IMAGE,
+    server_type: str = JOB_TYPE,
+    time_limit: str = JOB_TIME_LIMIT,
+    budget: str | None = JOB_BUDGET,
+    env: list[str] | None = JOB_ENV,
+    script: Path | None = JOB_SCRIPT,
+    inputs: list[str] | None = JOB_INPUT,
+    outputs_gb: int | None = JOB_OUTPUTS_GB,
+    outputs_volume: str | None = JOB_OUTPUTS_VOLUME,
+    disk_gb: int | None = JOB_DISK_GB,
+    ssh_key: str | None = JOB_SSH_KEY,
+) -> None:
+    """What a job would cost at most and when it could start. Starts nothing."""
+    body = _job_request(
+        name, command, image, server_type, time_limit, budget, env, script, inputs,
+        outputs_gb, outputs_volume, disk_gb, ssh_key,
+    )  # fmt: skip
+    show(
+        as_dict(_jobs_call(quote_job_jobs_quote_post, body=body)),
+        [
+            ("MAX_COST", lambda r: f"{r['max_cost']} {r['currency']}"),
+            ("PRICE/H", lambda r: f"{r['hourly_price']} {r['currency']}"),
+            ("TIME_LIMIT", lambda r: _duration(r["time_limit_seconds"])),
+            ("GPU", lambda r: f"{r['gpus']}x {r['gpu_model']}"),
+            ("SITE", "site"),
+            ("START", lambda r: r["earliest_start"]["message"]),
+        ],
+    )
+
+
+@command(jobs_app, "run")
+def jobs_run(
+    name: str,
+    command: list[str] | None = JOB_COMMAND,
+    image: str = JOB_IMAGE,
+    server_type: str = JOB_TYPE,
+    time_limit: str = JOB_TIME_LIMIT,
+    budget: str | None = JOB_BUDGET,
+    env: list[str] | None = JOB_ENV,
+    script: Path | None = JOB_SCRIPT,
+    inputs: list[str] | None = JOB_INPUT,
+    outputs_gb: int | None = JOB_OUTPUTS_GB,
+    outputs_volume: str | None = JOB_OUTPUTS_VOLUME,
+    disk_gb: int | None = JOB_DISK_GB,
+    ssh_key: str | None = JOB_SSH_KEY,
+    yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask"),
+    wait: bool = JOB_WAIT,
+    timeout: int = JOB_TIMEOUT,
+    idempotency_key: str | None = IDEMPOTENCY_KEY,
+) -> None:
+    """Run a container on a GPU server that is removed afterwards. Shows the price and asks first.
+
+    Safe to retry with the same --idempotency-key.
+    """
+    body = _job_request(
+        name, command, image, server_type, time_limit, budget, env, script, inputs,
+        outputs_gb, outputs_volume, disk_gb, ssh_key,
+    )  # fmt: skip
+    if not yes:
+        quote = as_dict(_jobs_call(quote_job_jobs_quote_post, body=body))
+        if quote["earliest_start"]["when"] == "not_now":
+            fail(quote["earliest_start"]["message"], EXIT_NO_CAPACITY, "capacity_unavailable")
+        typer.echo(_quote_text(quote), err=True)
+        typer.confirm(f"Submit job {name}?", abort=True, err=True)
+    elif idempotency_key is None and not state.as_json:
+        # A quote never stops --yes: a repeat of a job that did start has to reach the API, and
+        # by then that job has the GPU or the volume, so its quote can be refused.
+        try:
+            typer.echo(_quote_text(as_dict(request(quote_job_jobs_quote_post, body=body))), err=True)
+        except ApiError:
+            pass  # the submission gets the same answer, and says it
+    job = _submit(body, idempotency_key or f"ic-cli-{uuid.uuid4()}")
+    if not wait:
+        show(job, JOB_DETAILS)
+        return
+    if not state.as_json:
+        typer.echo(f"Submitted job {job['id']}.", err=True)
+    _show_ended(_wait_job(job, timeout))
+
+
+@command(jobs_app, "list")
+def jobs_list(
+    job_state: str | None = typer.Option(None, "--state", help="Only jobs in this state, e.g. running"),
+    limit: int = typer.Option(50, "--limit", min=1, help="Newest jobs to show"),
+    everything: bool = typer.Option(False, "--all", help="Every job, however many"),
+) -> None:
+    """The project's jobs, newest first."""
+    filters = {"state": job_state} if job_state else {}
+    at_most = None if everything else limit
+    show(all_pages(list_jobs_jobs_get, at_most, ask=_jobs_call, **filters), JOB_COLUMNS)
+
+
+@command(jobs_app, "show")
+def jobs_show(job_id: str, wait: bool = JOB_WAIT, timeout: int = JOB_TIMEOUT) -> None:
+    """One job. With --wait: until it's over, and the exit code says how it ended."""
+    job = as_dict(_jobs_call(get_job_jobs_job_id_get, job_id=job_id))
+    if wait:
+        _show_ended(_wait_job(job, timeout))
+    else:
+        show(job, [*JOB_DETAILS, ("STEP", "step"), ("JOBS_AHEAD", "jobs_ahead")])
+
+
+@command(jobs_app, "logs")
+def jobs_logs(job_id: str) -> None:
+    """The end of a job's output. The complete log is on its outputs volume."""
+    logs = as_dict(_jobs_call(job_logs_jobs_job_id_logs_get, job_id=job_id))
+    if state.as_json:
+        show(logs, [])
+        return
+    if logs["truncated"]:
+        typer.echo(f"Lines are missing here. All of it: {logs['full_log']} on the outputs volume.", err=True)
+    if not logs["text"]:
+        typer.echo("No output yet.", err=True)
+    typer.echo(logs["text"], nl=not logs["text"].endswith("\n") and bool(logs["text"]))
+
+
+@command(jobs_app, "outputs")
+def jobs_outputs(job_id: str) -> None:
+    """The volume with a job's files, and how to get them."""
+    out = as_dict(_jobs_call(job_outputs_jobs_job_id_outputs_get, job_id=job_id))
+    show(out, [("VOLUME", "volume_id"), ("STATUS", "status"), ("SIZE_GB", "size_gb"), ("READY", "ready")])
+    if not state.as_json:
+        typer.echo("\n" + "\n".join(out["how_to"]))
+
+
+@command(jobs_app, "cancel")
+def jobs_cancel(
+    job_id: str,
+    yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask"),
+    wait: bool = JOB_WAIT,
+    timeout: int = JOB_TIMEOUT,
+) -> None:
+    """End a job. Its server is removed and its outputs so far are kept."""
+    if not yes:
+        typer.confirm(f"Cancel job {job_id}?", abort=True, err=True)
+    job = as_dict(_jobs_call(cancel_job_jobs_job_id_cancel_post, job_id=job_id))
+    if wait:
+        _show_ended(_wait_job(job, timeout), fine=("cancelled", "succeeded"))
+    else:
+        show(job, JOB_DETAILS)
 
 
 # --- usage -------------------------------------------------------------------------------
