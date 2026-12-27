@@ -56,8 +56,7 @@ pass your own key from the start.
 
 ## Receipts
 
-When signed receipts are turned on, a successful model API answer carries one in its `X-IC-Receipt`
-header. It names the request, the model, the site that served it, the site's country and who runs it.
+A successful model API answer carries a signed receipt in its `X-IC-Receipt` header. It names the request, the model, the site that served it, the site's country and who runs it.
 
 ```bash
 curl -i https://api.infinitecompute.ai/v1/chat/completions ... > answer.txt

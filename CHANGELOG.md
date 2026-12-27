@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 ### Added
 - `ic jobs`: `quote`, `run`, `list`, `show`, `logs`, `outputs` and `cancel`, for projects with jobs turned on. `run` shows the price and asks first; `--wait` follows a job to its end. Exit code 9: the job is over, but how it ended isn't known.
