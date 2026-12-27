@@ -313,12 +313,69 @@
         "title": "BackupRestore",
         "type": "object"
       },
+      "EarliestStart": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for now, and for queued when it can be worked out: every job ahead runs to its limit and no server without an end is in the way. Never a guess",
+            "title": "At"
+          },
+          "jobs_ahead": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jobs that go first, when queued",
+            "title": "Jobs Ahead"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "when": {
+            "description": "now, queued, not_now or unknown",
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "when",
+          "message"
+        ],
+        "title": "EarliestStart",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "code": {
             "description": "Machine-readable error code, e.g. not_found",
             "title": "Code",
             "type": "string"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on some errors: the same facts for a program. For budget_exceeded and approval_required: limit, currency, amounts as decimal strings (before tax), next",
+            "title": "Details"
           },
           "message": {
             "description": "What went wrong, for people",
@@ -497,6 +554,538 @@
           "data"
         ],
         "title": "ImageList",
+        "type": "object"
+      },
+      "Job": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Command",
+            "type": "array"
+          },
+          "container_image": {
+            "title": "Container Image",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its server is gone by then",
+            "title": "Deadline"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "env_names": {
+            "description": "Names only; values are not returned",
+            "items": {
+              "type": "string"
+            },
+            "title": "Env Names",
+            "type": "array"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container's exit code",
+            "title": "Exit Code"
+          },
+          "gpu_model": {
+            "title": "Gpu Model",
+            "type": "string"
+          },
+          "gpus": {
+            "title": "Gpus",
+            "type": "integer"
+          },
+          "hourly_price": {
+            "title": "Hourly Price",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "jobs_ahead": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For one queued job: how many go first",
+            "title": "Jobs Ahead"
+          },
+          "max_cost": {
+            "title": "Max Cost",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outputs_volume_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputs Volume Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For people: why it ended or is ending, or why its last start was put off",
+            "title": "Reason"
+          },
+          "server_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While the job has a server",
+            "title": "Server Id"
+          },
+          "server_type": {
+            "title": "Server Type",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "description": "queued, starting, running, stopping, succeeded, failed, cancelled, timed_out, result_unknown",
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it runs: preparing, pulling, running or saving",
+            "title": "Step"
+          },
+          "time_limit_seconds": {
+            "title": "Time Limit Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "container_image",
+          "command",
+          "env_names",
+          "server_type",
+          "site",
+          "gpu_model",
+          "gpus",
+          "time_limit_seconds",
+          "currency",
+          "hourly_price",
+          "max_cost",
+          "created_at"
+        ],
+        "title": "Job",
+        "type": "object"
+      },
+      "JobInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The volume is mounted read-only at /inputs/<name>",
+            "title": "Name",
+            "type": "string"
+          },
+          "volume_id": {
+            "description": "A volume of the project at the server type's site",
+            "title": "Volume Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "volume_id"
+        ],
+        "title": "JobInput",
+        "type": "object"
+      },
+      "JobList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "JobList",
+        "type": "object"
+      },
+      "JobLogs": {
+        "properties": {
+          "full_log": {
+            "description": "Where the complete log is on the outputs volume",
+            "title": "Full Log",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "The end of the container's output, printable text only",
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "True when lines are missing from `text`",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job_id",
+          "text",
+          "truncated",
+          "full_log"
+        ],
+        "title": "JobLogs",
+        "type": "object"
+      },
+      "JobOutputs": {
+        "properties": {
+          "how_to": {
+            "description": "How to get the files",
+            "items": {
+              "type": "string"
+            },
+            "title": "How To",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "ready": {
+            "description": "True when the job is over and the volume is free",
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "size_gb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Gb"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The volume's status; null when deleted",
+            "title": "Status"
+          },
+          "volume_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null until the job has its volume",
+            "title": "Volume Id"
+          }
+        },
+        "required": [
+          "job_id",
+          "ready",
+          "how_to"
+        ],
+        "title": "JobOutputs",
+        "type": "object"
+      },
+      "JobQuote": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "earliest_start": {
+            "$ref": "#/components/schemas/EarliestStart"
+          },
+          "gpu_model": {
+            "title": "Gpu Model",
+            "type": "string"
+          },
+          "gpus": {
+            "title": "Gpus",
+            "type": "integer"
+          },
+          "hourly_price": {
+            "description": "Decimal string, for the whole server",
+            "title": "Hourly Price",
+            "type": "string"
+          },
+          "limited_by_budget": {
+            "title": "Limited By Budget",
+            "type": "boolean"
+          },
+          "max_cost": {
+            "description": "Decimal string: the time limit at that price",
+            "title": "Max Cost",
+            "type": "string"
+          },
+          "server_type": {
+            "title": "Server Type",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          },
+          "time_limit_seconds": {
+            "description": "After the budget, if you gave one",
+            "title": "Time Limit Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "currency",
+          "hourly_price",
+          "max_cost",
+          "time_limit_seconds",
+          "limited_by_budget",
+          "server_type",
+          "gpu_model",
+          "gpus",
+          "site",
+          "earliest_start"
+        ],
+        "title": "JobQuote",
+        "type": "object"
+      },
+      "JobRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most the job may cost, as a decimal string in your currency, e.g. 25.00. It shortens the time limit when needed",
+            "title": "Budget"
+          },
+          "command": {
+            "default": [],
+            "description": "Arguments for the container, as a list. No shell reads them. Empty: the image's own command",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Command",
+            "type": "array"
+          },
+          "container_image": {
+            "description": "A container image anyone can pull, e.g. ghcr.io/lab/train:v1",
+            "maxLength": 255,
+            "title": "Container Image",
+            "type": "string"
+          },
+          "disk_gb": {
+            "default": 100,
+            "description": "System disk, which holds the container image. It goes with the server",
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Disk Gb",
+            "type": "integer"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Environment variables. Never secrets: they are kept readable, and values that look like secrets are refused. Put a secret in a file on a volume in `inputs`",
+            "title": "Env",
+            "type": "object"
+          },
+          "inputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JobInput"
+            },
+            "maxItems": 4,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "outputs_gb": {
+            "default": 50,
+            "description": "Size of the new volume mounted at /outputs. It stays after the job",
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Outputs Gb",
+            "type": "integer"
+          },
+          "outputs_volume_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Use this volume of the project for /outputs instead of a new one",
+            "title": "Outputs Volume Id"
+          },
+          "script": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A file for the container at /job/script, at most 16384 bytes. Run it from `command`, e.g. [\"python\", \"/job/script\"]",
+            "title": "Script"
+          },
+          "server_type": {
+            "description": "A GPU server type's name or id (see /server-types)",
+            "maxLength": 255,
+            "title": "Server Type",
+            "type": "string"
+          },
+          "ssh_key": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of your SSH keys, to log in while the job runs",
+            "title": "Ssh Key"
+          },
+          "time_limit_seconds": {
+            "description": "The longest the job's server may exist, starting it included. The container is stopped 240 seconds before the end to save its outputs",
+            "maximum": 604800.0,
+            "minimum": 900.0,
+            "title": "Time Limit Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "container_image",
+          "server_type",
+          "time_limit_seconds"
+        ],
+        "title": "JobRequest",
         "type": "object"
       },
       "Me": {
@@ -725,7 +1314,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "start, stop, reboot, park (frees the GPU, stops GPU billing, keeps the disk) or resume (from parked)",
+            "description": "start, stop, reboot, park (releases the GPU, stops GPU billing, keeps the disk) or resume (from parked)",
             "title": "Action",
             "type": "string"
           },
@@ -1811,6 +2400,403 @@
         "summary": "List Images",
         "tags": [
           "Catalog"
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "description": "The project's jobs, newest first",
+        "operationId": "list_jobs_jobs_get",
+        "parameters": [
+          {
+            "description": "Only jobs in this state",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs in this state",
+              "title": "State"
+            }
+          },
+          {
+            "description": "Items per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "next_cursor from the previous page",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List Jobs",
+        "tags": [
+          "Jobs"
+        ]
+      },
+      "post": {
+        "description": "Submit a job. Send an Idempotency-Key header so retries are safe",
+        "operationId": "submit_job_jobs_post",
+        "parameters": [
+          {
+            "description": "Any unique string, kept 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any unique string, kept 24 hours",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Submit Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/jobs/quote": {
+      "post": {
+        "description": "What a job would cost at most and when it could start. Creates nothing",
+        "operationId": "quote_job_jobs_quote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQuote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Quote Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "description": "One job",
+        "operationId": "get_job_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "End a job. Its server is removed and its outputs so far are kept",
+        "operationId": "cancel_job_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Cancel Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/logs": {
+      "get": {
+        "description": "The end of a job's output. The complete log is on its outputs volume",
+        "operationId": "job_logs_jobs__job_id__logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobLogs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Job Logs",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/outputs": {
+      "get": {
+        "description": "The volume that holds a job's files, and how to get them",
+        "operationId": "job_outputs_jobs__job_id__outputs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOutputs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Job Outputs",
+        "tags": [
+          "Jobs"
         ]
       }
     },

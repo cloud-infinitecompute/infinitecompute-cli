@@ -7,11 +7,21 @@ from .audit_resource import AuditResource
 from .backup import Backup
 from .backup_list import BackupList
 from .backup_restore import BackupRestore
+from .earliest_start import EarliestStart
 from .error_detail import ErrorDetail
+from .error_detail_details_type_0 import ErrorDetailDetailsType0
 from .error_response import ErrorResponse
 from .health import Health
 from .image import Image
 from .image_list import ImageList
+from .job import Job
+from .job_input import JobInput
+from .job_list import JobList
+from .job_logs import JobLogs
+from .job_outputs import JobOutputs
+from .job_quote import JobQuote
+from .job_request import JobRequest
+from .job_request_env import JobRequestEnv
 from .me import Me
 from .me_key import MeKey
 from .me_user import MeUser
@@ -46,11 +56,21 @@ __all__ = (
     "Backup",
     "BackupList",
     "BackupRestore",
+    "EarliestStart",
     "ErrorDetail",
+    "ErrorDetailDetailsType0",
     "ErrorResponse",
     "Health",
     "Image",
     "ImageList",
+    "Job",
+    "JobInput",
+    "JobList",
+    "JobLogs",
+    "JobOutputs",
+    "JobQuote",
+    "JobRequest",
+    "JobRequestEnv",
     "Me",
     "MeKey",
     "MeUser",

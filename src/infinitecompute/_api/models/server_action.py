@@ -14,7 +14,7 @@ T = TypeVar("T", bound="ServerAction")
 class ServerAction:
     """
     Attributes:
-        action (str): start, stop, reboot, park (frees the GPU, stops GPU billing, keeps the disk) or resume (from
+        action (str): start, stop, reboot, park (releases the GPU, stops GPU billing, keeps the disk) or resume (from
             parked)
         hard (bool | Unset): reboot only: a hard reboot (power cycle) Default: False.
     """
